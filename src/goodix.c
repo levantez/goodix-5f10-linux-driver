@@ -62,6 +62,31 @@ typedef struct
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (FpiDeviceGoodixTls, fpi_device_goodixtls,
                                      FP_TYPE_IMAGE_DEVICE);
 
+static void goodix_tls_ready_image_handler (FpDevice *dev, guint8 *data,
+                                            guint16 length, gpointer user_data,
+                                            GError *error);
+
+static void
+goodix_free_pending_cb (FpiDeviceGoodixTlsPrivate *priv)
+{
+  if (!priv->user_data)
+    return;
+
+  if (priv->callback == goodix_receive_none ||
+    priv->callback == goodix_receive_default ||
+    priv->callback == goodix_receive_success ||
+    priv->callback == goodix_receive_reset ||
+    priv->callback == goodix_receive_preset_psk_read ||
+    priv->callback == goodix_receive_preset_psk_write ||
+    priv->callback == goodix_receive_firmware_version)
+  {
+    GoodixCallbackInfo *cb_info = priv->user_data;
+    if (cb_info->callback == G_CALLBACK (goodix_tls_ready_image_handler))
+      g_free (cb_info->user_data);
+    g_free (cb_info);
+  }
+}
+
 // TODO remove every GDestroyNotify
 // TODO add cmd timeouts
 
@@ -84,7 +109,7 @@ goodix_receive_done (FpDevice *dev, guint8 *data, guint16 length,
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
   GoodixCmdCallback callback = priv->callback;
   gpointer user_data = priv->user_data;
 
@@ -127,18 +152,18 @@ goodix_receive_success (FpDevice *dev, guint8 *data, guint16 length,
   GoodixSuccessCallback callback = (GoodixSuccessCallback) cb_info->callback;
 
   if (error)
-    {
-      callback (dev, FALSE, cb_info->user_data, error);
-      return;
-    }
+  {
+    callback (dev, FALSE, cb_info->user_data, error);
+    return;
+  }
 
   if (length != sizeof (guint8) * 2)
-    {
-      g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-                   "Invalid success reply length: %d", length);
-      callback (dev, FALSE, cb_info->user_data, error);
-      return;
-    }
+  {
+    g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                 "Invalid success reply length: %d", length);
+    callback (dev, FALSE, cb_info->user_data, error);
+    return;
+  }
 
   callback (dev, data[0] == 0x00 ? FALSE : TRUE, cb_info->user_data, NULL);
 }
@@ -151,18 +176,18 @@ goodix_receive_reset (FpDevice *dev, guint8 *data, guint16 length,
   GoodixResetCallback callback = (GoodixResetCallback) cb_info->callback;
 
   if (error)
-    {
-      callback (dev, FALSE, 0, cb_info->user_data, error);
-      return;
-    }
+  {
+    callback (dev, FALSE, 0, cb_info->user_data, error);
+    return;
+  }
 
   if (length != sizeof (guint8) + sizeof (guint16))
-    {
-      g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-                   "Invalid reset reply length: %d", length);
-      callback (dev, FALSE, 0, cb_info->user_data, error);
-      return;
-    }
+  {
+    g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                 "Invalid reset reply length: %d", length);
+    callback (dev, FALSE, 0, cb_info->user_data, error);
+    return;
+  }
 
   callback (dev, data[0] == 0x00 ? FALSE : TRUE,
             GUINT16_FROM_LE (*(guint16 *) (data + sizeof (guint8))), // TODO
@@ -176,46 +201,46 @@ goodix_receive_preset_psk_read (FpDevice *dev, guint8 *data, guint16 length,
   guint32 psk_len;
   g_autofree GoodixCallbackInfo *cb_info = user_data;
   GoodixPresetPskReadCallback callback =
-    (GoodixPresetPskReadCallback) cb_info->callback;
+  (GoodixPresetPskReadCallback) cb_info->callback;
 
   if (error)
-    {
-      callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, error);
-      return;
-    }
+  {
+    callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, error);
+    return;
+  }
 
   if (length < sizeof (guint8))
-    {
-      g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-                   "Invalid preset PSK read reply length: %d", length);
-      callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, error);
-      return;
-    }
+  {
+    g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                 "Invalid preset PSK read reply length: %d", length);
+    callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, error);
+    return;
+  }
 
   if (data[0] != 0x00)
-    {
-      callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, NULL);
-      return;
-    }
+  {
+    callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, NULL);
+    return;
+  }
 
   if (length < sizeof (guint8) + sizeof (GoodixPresetPsk))
-    {
-      g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-                   "Invalid preset PSK read reply length: %d", length);
-      callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, error);
-      return;
-    }
+  {
+    g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                 "Invalid preset PSK read reply length: %d", length);
+    callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, error);
+    return;
+  }
 
   psk_len =
-    GUINT32_FROM_LE (((GoodixPresetPsk *) (data + sizeof (guint8)))->length);
+  GUINT32_FROM_LE (((GoodixPresetPsk *) (data + sizeof (guint8)))->length);
 
   if (length < psk_len + sizeof (guint8) + sizeof (GoodixPresetPsk))
-    {
-      g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-                   "Invalid preset PSK read reply length: %d", length);
-      callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, error);
-      return;
-    }
+  {
+    g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                 "Invalid preset PSK read reply length: %d", length);
+    callback (dev, FALSE, 0x00000000, NULL, 0, cb_info->user_data, error);
+    return;
+  }
 
   callback (dev, TRUE,
             GUINT32_FROM_LE (((GoodixPresetPsk *) (data + sizeof (guint8)))->flags),
@@ -232,18 +257,18 @@ goodix_receive_preset_psk_write (FpDevice *dev, guint8 *data,
   GoodixSuccessCallback callback = (GoodixSuccessCallback) cb_info->callback;
 
   if (error)
-    {
-      callback (dev, FALSE, cb_info->user_data, error);
-      return;
-    }
+  {
+    callback (dev, FALSE, cb_info->user_data, error);
+    return;
+  }
 
   if (length < sizeof (guint8))
-    {
-      g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-                   "Invalid preset PSK write reply length: %d", length);
-      callback (dev, FALSE, cb_info->user_data, error);
-      return;
-    }
+  {
+    g_set_error (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                 "Invalid preset PSK write reply length: %d", length);
+    callback (dev, FALSE, cb_info->user_data, error);
+    return;
+  }
 
   callback (dev, data[0] == 0x00 ? TRUE : FALSE, cb_info->user_data, NULL);
 }
@@ -256,13 +281,13 @@ goodix_receive_firmware_version (FpDevice *dev, guint8 *data,
   g_autofree gchar *payload = g_malloc (length + sizeof (gchar));
   g_autofree GoodixCallbackInfo *cb_info = user_data;
   GoodixFirmwareVersionCallback callback =
-    (GoodixFirmwareVersionCallback) cb_info->callback;
+  (GoodixFirmwareVersionCallback) cb_info->callback;
 
   if (error)
-    {
-      callback (dev, NULL, cb_info->user_data, error);
-      return;
-    }
+  {
+    callback (dev, NULL, cb_info->user_data, error);
+    return;
+  }
 
   memcpy (payload, data, length);
 
@@ -278,22 +303,22 @@ goodix_receive_ack (FpDevice *dev, guint8 *data, guint16 length,
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
   GoodixAck *ack = (GoodixAck *) data;
   guint8 cmd;
 
   if (length != sizeof (GoodixAck))
-    {
-      fp_warn ("Invalid ACK length: %d", length);
-      return;
-    }
+  {
+    fp_warn ("Invalid ACK length: %d", length);
+    return;
+  }
 
   if (!ack->always_true)
-    {
-      // Warn about error.
-      fp_warn ("Invalid ACK flags: 0x%02x", data[sizeof (guint8)]);
-      return;
-    }
+  {
+    // Warn about error.
+    fp_warn ("Invalid ACK flags: 0x%02x", data[sizeof (guint8)]);
+    return;
+  }
 
   cmd = ack->cmd;
 
@@ -301,23 +326,23 @@ goodix_receive_ack (FpDevice *dev, guint8 *data, guint16 length,
     fp_warn ("MCU has no config");
 
   if (priv->cmd != cmd)
-    {
-      fp_warn ("Invalid ACK command: 0x%02x", cmd);
-      return;
-    }
+  {
+    fp_warn ("Invalid ACK command: 0x%02x", cmd);
+    return;
+  }
 
   if (!priv->ack)
-    {
-      fp_warn ("Didn't excpect an ACK for command: 0x%02x", priv->cmd);
-      return;
-    }
+  {
+    fp_warn ("Didn't excpect an ACK for command: 0x%02x", priv->cmd);
+    return;
+  }
 
   if (!priv->reply)
-    {
-      G_DEBUG_HERE ();
-      goodix_receive_done (dev, NULL, 0, NULL);
-      return;
-    }
+  {
+    G_DEBUG_HERE ();
+    goodix_receive_done (dev, NULL, 0, NULL);
+    return;
+  }
 
   priv->ack = FALSE;
 }
@@ -327,39 +352,39 @@ goodix_receive_protocol (FpDevice *dev, guint8 *data, guint32 length)
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
   guint8 cmd;
   g_autofree guint8 *payload = NULL;
   guint16 payload_len;
   gboolean valid_checksum, valid_null_checksum; // TODO implement checksum.
 
   if (!goodix_decode_protocol (data, length, &cmd, &payload, &payload_len,
-                               &valid_checksum, &valid_null_checksum))
-    {
-      fp_err ("Incomplete, size: %d", length);
-      // Protocol is not full, we still need data.
-      // TODO implement protocol assembling.
-      return;
-    }
+    &valid_checksum, &valid_null_checksum))
+  {
+    fp_err ("Incomplete, size: %d", length);
+    // Protocol is not full, we still need data.
+    // TODO implement protocol assembling.
+    return;
+  }
 
   if (cmd == GOODIX_CMD_ACK)
-    {
-      fp_dbg ("got ack");
-      goodix_receive_ack (dev, payload, payload_len, NULL, NULL);
-      return;
-    }
+  {
+    fp_dbg ("got ack");
+    goodix_receive_ack (dev, payload, payload_len, NULL, NULL);
+    return;
+  }
 
   if (priv->cmd != cmd)
-    {
-      fp_warn ("Invalid protocol command: 0x%02x", cmd);
-      return;
-    }
+  {
+    fp_warn ("Invalid protocol command: 0x%02x", cmd);
+    return;
+  }
 
   if (!priv->reply)
-    {
-      fp_warn ("Didn't excpect a reply for command: 0x%02x", priv->cmd);
-      return;
-    }
+  {
+    fp_warn ("Didn't excpect a reply for command: 0x%02x", priv->cmd);
+    return;
+  }
 
   if (priv->ack)
     fp_warn ("Didn't got ACK for command: 0x%02x", priv->cmd);
@@ -372,7 +397,7 @@ goodix_receive_pack (FpDevice *dev, guint8 *data, guint32 length)
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
   guint8 flags;
   g_autofree guint8 *payload = NULL;
   guint16 payload_len;
@@ -383,15 +408,15 @@ goodix_receive_pack (FpDevice *dev, guint8 *data, guint32 length)
   priv->length += length;
 
   if (!goodix_decode_pack (priv->data, priv->length, &flags, &payload,
-                           &payload_len, &valid_checksum))
-    {
-      // Packet is not full, we still need data.
-      fp_dbg ("not full packet");
-      return;
-    }
+    &payload_len, &valid_checksum))
+  {
+    // Packet is not full, we still need data.
+    fp_dbg ("not full packet");
+    return;
+  }
 
   switch (flags)
-    {
+  {
     case GOODIX_FLAGS_MSG_PROTOCOL:
       fp_dbg ("Got protocol msg");
       goodix_receive_protocol (dev, payload, payload_len);
@@ -408,7 +433,7 @@ goodix_receive_pack (FpDevice *dev, guint8 *data, guint32 length)
     default:
       fp_warn ("Unknown flags: 0x%02x", flags);
       break;
-    }
+  }
 
   g_clear_pointer (&priv->data, g_free);
   priv->length = 0;
@@ -420,23 +445,25 @@ goodix_receive_data_cb (FpiUsbTransfer *transfer, FpDevice *dev,
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
-  if (g_cancellable_is_cancelled (priv->transfer_cancel_tkn))
-    {
-      fp_dbg ("transfer cancelled, aborting read loop...");
-      return;
-    }
+  if (g_cancellable_is_cancelled (priv->transfer_cancel_tkn) ||
+    g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+  {
+    fp_dbg ("transfer cancelled, aborting read loop...");
+    g_clear_error (&error);
+    return;
+  }
   if (error)
-    {
-      // Warn about error and free it.
-      fp_warn ("Receive data error: %s", error->message);
-      g_error_free (error);
+  {
+    // Warn about error and free it.
+    fp_warn ("Receive data error: %s", error->message);
+    g_error_free (error);
 
-      // Retry receiving data and return.
-      goodix_receive_data (dev);
-      return;
-    }
+    // Retry receiving data and return.
+    goodix_receive_data (dev);
+    return;
+  }
 
   goodix_receive_pack (dev, transfer->buffer, transfer->actual_length);
 
@@ -448,7 +475,7 @@ goodix_receive_timeout_cb (FpDevice *dev, gpointer user_data)
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
   GError *error = NULL;
 
   g_set_error (&error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT,
@@ -461,7 +488,7 @@ goodix_start_read_loop (FpDevice *dev)
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
   if (priv->inited)
     // Already going
@@ -481,7 +508,7 @@ goodix_receive_data (FpDevice *dev)
   FpiDeviceGoodixTlsClass *class = FPI_DEVICE_GOODIXTLS_GET_CLASS (self);
   FpiUsbTransfer *transfer = fpi_usb_transfer_new (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
   transfer->short_is_error = FALSE;
 
@@ -506,23 +533,23 @@ goodix_send_data (FpDevice *dev, guint8 *data, guint32 length,
   FpiDeviceGoodixTlsClass *class = FPI_DEVICE_GOODIXTLS_GET_CLASS (self);
 
   for (guint32 i = 0; i < length; i += GOODIX_EP_OUT_MAX_BUF_SIZE)
+  {
+    FpiUsbTransfer *transfer = fpi_usb_transfer_new (dev);
+    transfer->short_is_error = TRUE;
+
+    fpi_usb_transfer_fill_bulk_full (transfer, class->ep_out, data + i,
+                                     GOODIX_EP_OUT_MAX_BUF_SIZE, NULL);
+
+    if (!fpi_usb_transfer_submit_sync (transfer, GOODIX_TIMEOUT,
+      error))
     {
-      FpiUsbTransfer *transfer = fpi_usb_transfer_new (dev);
-      transfer->short_is_error = TRUE;
-
-      fpi_usb_transfer_fill_bulk_full (transfer, class->ep_out, data + i,
-                                       GOODIX_EP_OUT_MAX_BUF_SIZE, NULL);
-
-      if (!fpi_usb_transfer_submit_sync (transfer, GOODIX_TIMEOUT,
-                                         error))
-        {
-          if (free_func)
-            free_func (data);
-          fpi_usb_transfer_unref (transfer);
-          return FALSE;
-        }
+      if (free_func)
+        free_func (data);
       fpi_usb_transfer_unref (transfer);
+      return FALSE;
     }
+    fpi_usb_transfer_unref (transfer);
+  }
 
   if (free_func)
     free_func (data);
@@ -552,26 +579,30 @@ goodix_send_protocol (
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
   GError *error = NULL;
   guint8 *data;
   guint32 data_len;
 
   if (priv->ack || priv->reply || priv->timeout)
-    {
-      // A command is already running.
-      fp_warn ("A command is already running: 0x%02x", priv->cmd);
-      if (free_func)
-        free_func ((void *) payload);
+  {
+    // A command is already running.
+    fp_warn ("A command is already running: 0x%02x", priv->cmd);
+    if (free_func)
+      free_func ((void *) payload);
+    if (callback)
+      callback (dev, NULL, 0, user_data,
+                g_error_new (G_IO_ERROR, G_IO_ERROR_BUSY,
+                             "A command is already running: 0x%02x", priv->cmd));
       return;
-    }
+  }
 
   fp_dbg ("Running command: 0x%02x", cmd);
 
   if (timeout_ms)
     priv->timeout = fpi_device_add_timeout (
       dev, timeout_ms, goodix_receive_timeout_cb, NULL, NULL);
-  priv->cmd = cmd;
+    priv->cmd = cmd;
   priv->ack = TRUE;
   priv->reply = reply;
   priv->callback = callback;
@@ -583,11 +614,11 @@ goodix_send_protocol (
     free_func ((void *) payload);
 
   if (!goodix_send_pack (dev, GOODIX_FLAGS_MSG_PROTOCOL, data, data_len,
-                         g_free, &error))
-    {
-      goodix_receive_done (dev, NULL, 0, error);
-      return;
-    }
+    g_free, &error))
+  {
+    goodix_receive_done (dev, NULL, 0, error);
+    return;
+  }
   ;
 }
 void
@@ -598,18 +629,18 @@ goodix_send_nop (FpDevice *dev, GoodixNoneCallback callback,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_NOP, (guint8 *) &payload,
-                            sizeof (payload), NULL, FALSE, GOODIX_TIMEOUT, FALSE,
-                            goodix_receive_none, cb_info);
-      goodix_receive_done (dev, NULL, 0, NULL);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_NOP, (guint8 *) &payload,
+                          sizeof (payload), NULL, FALSE, GOODIX_TIMEOUT, FALSE,
+                          goodix_receive_none, cb_info);
+    goodix_receive_done (dev, NULL, 0, NULL);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_NOP, (guint8 *) &payload, sizeof (payload),
                         NULL, FALSE, GOODIX_TIMEOUT, FALSE, NULL, NULL);
@@ -624,17 +655,17 @@ goodix_send_mcu_get_image (FpDevice *dev, GoodixImageCallback callback,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_MCU_GET_IMAGE, (guint8 *) &payload,
-                            sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
-                            goodix_receive_default, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_MCU_GET_IMAGE, (guint8 *) &payload,
+                          sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
+                          goodix_receive_default, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_MCU_GET_IMAGE, (guint8 *) &payload,
                         sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
@@ -660,13 +691,13 @@ goodix_send_mcu_switch_to_fdt_down (FpDevice *dev, const guint8 *mode, guint16 l
   GoodixDefaultCallback cb = NULL;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
-      cb = goodix_receive_default;
-    }
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
+    cb = goodix_receive_default;
+  }
   goodix_send_protocol (dev, GOODIX_CMD_MCU_SWITCH_TO_FDT_DOWN, payload, length + 1,
                         free, TRUE, 0, TRUE, cb,
                         cb_info);
@@ -690,14 +721,14 @@ goodix_send_mcu_switch_to_fdt_up (FpDevice *dev, const guint8 *mode, guint16 len
   GoodixDefaultCallback cb = NULL;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
-      cb = goodix_receive_default;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
+    cb = goodix_receive_default;
 
-    }
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_MCU_SWITCH_TO_FDT_UP, payload, length + 1,
                         free, TRUE, 0, TRUE, cb,
@@ -717,13 +748,13 @@ goodix_send_mcu_switch_to_fdt_mode (FpDevice *dev, const guint8 *mode, guint16 l
     free_func ((void *) mode);
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
-      cb = goodix_receive_default;
-    }
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
+    cb = goodix_receive_default;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_MCU_SWITCH_TO_FDT_MODE, mode, length,
                         NULL, TRUE, 0, TRUE, cb,
@@ -739,17 +770,17 @@ goodix_send_nav_0 (FpDevice *dev, GoodixDefaultCallback callback,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_NAV_0, (guint8 *) &payload,
-                            sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
-                            goodix_receive_default, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_NAV_0, (guint8 *) &payload,
+                          sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
+                          goodix_receive_default, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_NAV_0, (guint8 *) &payload,
                         sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE, NULL,
@@ -765,17 +796,17 @@ goodix_send_mcu_switch_to_idle_mode (FpDevice *dev, guint8 sleep_time,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_MCU_SWITCH_TO_IDLE_MODE,
-                            (guint8 *) &payload, sizeof (payload), NULL, TRUE,
-                            GOODIX_TIMEOUT, FALSE, goodix_receive_none, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_MCU_SWITCH_TO_IDLE_MODE,
+                          (guint8 *) &payload, sizeof (payload), NULL, TRUE,
+                          GOODIX_TIMEOUT, FALSE, goodix_receive_none, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_MCU_SWITCH_TO_IDLE_MODE,
                         (guint8 *) &payload, sizeof (payload), NULL, TRUE,
@@ -791,11 +822,11 @@ goodix_send_write_sensor_register (FpDevice *dev, guint16 address,
   // Only support one address and one value
 
   GoodixWriteSensorRegister payload = {.multiples = FALSE,
-                                       .address = GUINT16_TO_LE (address),
-                                       .value = GUINT16_TO_LE (value)};
-  GoodixCallbackInfo *cb_info;
+    .address = GUINT16_TO_LE (address),
+    .value = GUINT16_TO_LE (value)};
+    GoodixCallbackInfo *cb_info;
 
-  if (callback)
+    if (callback)
     {
       cb_info = malloc (sizeof (GoodixCallbackInfo));
 
@@ -808,9 +839,9 @@ goodix_send_write_sensor_register (FpDevice *dev, guint16 address,
       return;
     }
 
-  goodix_send_protocol (dev, GOODIX_CMD_WRITE_SENSOR_REGISTER,
-                        (guint8 *) &payload, sizeof (payload), NULL, TRUE,
-                        GOODIX_TIMEOUT, FALSE, NULL, NULL);
+    goodix_send_protocol (dev, GOODIX_CMD_WRITE_SENSOR_REGISTER,
+                          (guint8 *) &payload, sizeof (payload), NULL, TRUE,
+                          GOODIX_TIMEOUT, FALSE, NULL, NULL);
 }
 
 void
@@ -827,17 +858,17 @@ goodix_send_read_sensor_register (FpDevice *dev, guint16 address,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_READ_SENSOR_REGISTER,
-                            (guint8 *) &payload, sizeof (payload), NULL, TRUE,
-                            GOODIX_TIMEOUT, TRUE, goodix_receive_default, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_READ_SENSOR_REGISTER,
+                          (guint8 *) &payload, sizeof (payload), NULL, TRUE,
+                          GOODIX_TIMEOUT, TRUE, goodix_receive_default, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_READ_SENSOR_REGISTER, (guint8 *) &payload,
                         sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE, NULL,
@@ -853,17 +884,17 @@ goodix_send_upload_config_mcu (FpDevice *dev, guint8 *config,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_UPLOAD_CONFIG_MCU, config, length,
-                            free_func, TRUE, GOODIX_TIMEOUT, TRUE,
-                            goodix_receive_success, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_UPLOAD_CONFIG_MCU, config, length,
+                          free_func, TRUE, GOODIX_TIMEOUT, TRUE,
+                          goodix_receive_success, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_UPLOAD_CONFIG_MCU, config, length,
                         free_func, TRUE, GOODIX_TIMEOUT, TRUE, NULL, NULL);
@@ -881,17 +912,17 @@ goodix_send_set_powerdown_scan_frequency (FpDevice             *dev,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_SET_POWERDOWN_SCAN_FREQUENCY,
-                            (guint8 *) &payload, sizeof (payload), NULL, TRUE,
-                            GOODIX_TIMEOUT, TRUE, goodix_receive_success, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_SET_POWERDOWN_SCAN_FREQUENCY,
+                          (guint8 *) &payload, sizeof (payload), NULL, TRUE,
+                          GOODIX_TIMEOUT, TRUE, goodix_receive_success, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_SET_POWERDOWN_SCAN_FREQUENCY,
                         (guint8 *) &payload, sizeof (payload), NULL, TRUE,
@@ -906,17 +937,17 @@ goodix_send_enable_chip (FpDevice *dev, gboolean enable,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_ENABLE_CHIP, (guint8 *) &payload,
-                            sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, FALSE,
-                            goodix_receive_none, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_ENABLE_CHIP, (guint8 *) &payload,
+                          sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, FALSE,
+                          goodix_receive_none, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_ENABLE_CHIP, (guint8 *) &payload,
                         sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, FALSE, NULL,
@@ -930,11 +961,11 @@ goodix_send_reset (FpDevice *dev, gboolean reset_sensor, guint8 sleep_time,
   // Only support reset sensor
 
   GoodixReset payload = {.soft_reset_mcu = FALSE,
-                         .reset_sensor = reset_sensor ? TRUE : FALSE,
-                         .sleep_time = sleep_time};
-  GoodixCallbackInfo *cb_info;
+    .reset_sensor = reset_sensor ? TRUE : FALSE,
+    .sleep_time = sleep_time};
+    GoodixCallbackInfo *cb_info;
 
-  if (callback)
+    if (callback)
     {
       cb_info = malloc (sizeof (GoodixCallbackInfo));
 
@@ -947,9 +978,9 @@ goodix_send_reset (FpDevice *dev, gboolean reset_sensor, guint8 sleep_time,
       return;
     }
 
-  goodix_send_protocol (dev, GOODIX_CMD_RESET, (guint8 *) &payload,
-                        sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE, NULL,
-                        NULL);
+    goodix_send_protocol (dev, GOODIX_CMD_RESET, (guint8 *) &payload,
+                          sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE, NULL,
+                          NULL);
 }
 
 void
@@ -961,17 +992,17 @@ goodix_send_query_firmware_version (FpDevice                     *dev,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_FIRMWARE_VERSION, (guint8 *) &payload,
-                            sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
-                            goodix_receive_firmware_version, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_FIRMWARE_VERSION, (guint8 *) &payload,
+                          sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
+                          goodix_receive_firmware_version, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_FIRMWARE_VERSION, (guint8 *) &payload,
                         sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE, NULL,
@@ -986,17 +1017,17 @@ goodix_send_query_mcu_state (FpDevice *dev, GoodixDefaultCallback callback,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_QUERY_MCU_STATE, (guint8 *) &payload,
-                            sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
-                            goodix_receive_default, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_QUERY_MCU_STATE, (guint8 *) &payload,
+                          sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
+                          goodix_receive_default, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_QUERY_MCU_STATE, (guint8 *) &payload,
                         sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE, NULL,
@@ -1012,17 +1043,17 @@ goodix_send_request_tls_connection (FpDevice             *dev,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_REQUEST_TLS_CONNECTION,
-                            (guint8 *) &payload, sizeof (payload), NULL, TRUE, 0,
-                            TRUE, goodix_receive_default, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_REQUEST_TLS_CONNECTION,
+                          (guint8 *) &payload, sizeof (payload), NULL, TRUE, 0,
+                          TRUE, goodix_receive_default, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_REQUEST_TLS_CONNECTION,
                         (guint8 *) &payload, sizeof (payload), NULL, TRUE,
@@ -1038,19 +1069,19 @@ goodix_send_tls_successfully_established (FpDevice          *dev,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
-      // special case: timeout needs to be at least 10ms and it will always timeout for some reason
-      // todo: work out why it always times out for this but not the python driver
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
+    // special case: timeout needs to be at least 10ms and it will always timeout for some reason
+    // todo: work out why it always times out for this but not the python driver
 
-      goodix_send_protocol (dev, GOODIX_CMD_TLS_SUCCESSFULLY_ESTABLISHED,
-                            (guint8 *) &payload, sizeof (payload), NULL, TRUE,
-                            10, FALSE, goodix_receive_none, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_TLS_SUCCESSFULLY_ESTABLISHED,
+                          (guint8 *) &payload, sizeof (payload), NULL, TRUE,
+                          10, FALSE, goodix_receive_none, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_TLS_SUCCESSFULLY_ESTABLISHED,
                         (guint8 *) &payload, sizeof (payload), NULL, TRUE,
@@ -1065,17 +1096,17 @@ goodix_send_read_otp (FpDevice *dev, GoodixDefaultCallback callback,
   GoodixCallbackInfo *cb_info;
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_READ_OTP, (guint8 *) &payload,
-                            sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
-                            goodix_receive_default, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_READ_OTP, (guint8 *) &payload,
+                          sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
+                          goodix_receive_default, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_READ_OTP, (guint8 *) &payload,
                         sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE,
@@ -1101,17 +1132,17 @@ goodix_send_preset_psk_write (FpDevice *dev, guint32 flags, guint8 *psk,
     free_func (psk);
 
   if (callback)
-    {
-      cb_info = malloc (sizeof (GoodixCallbackInfo));
+  {
+    cb_info = malloc (sizeof (GoodixCallbackInfo));
 
-      cb_info->callback = G_CALLBACK (callback);
-      cb_info->user_data = user_data;
+    cb_info->callback = G_CALLBACK (callback);
+    cb_info->user_data = user_data;
 
-      goodix_send_protocol (dev, GOODIX_CMD_PRESET_PSK_WRITE, payload,
-                            sizeof (payload) + length, g_free, TRUE, GOODIX_TIMEOUT,
-                            TRUE, goodix_receive_preset_psk_write, cb_info);
-      return;
-    }
+    goodix_send_protocol (dev, GOODIX_CMD_PRESET_PSK_WRITE, payload,
+                          sizeof (payload) + length, g_free, TRUE, GOODIX_TIMEOUT,
+                          TRUE, goodix_receive_preset_psk_write, cb_info);
+    return;
+  }
 
   goodix_send_protocol (dev, GOODIX_CMD_PRESET_PSK_WRITE, payload,
                         sizeof (payload) + length, g_free, TRUE, GOODIX_TIMEOUT,
@@ -1124,10 +1155,10 @@ goodix_send_preset_psk_read (FpDevice *dev, guint32 flags, guint16 length,
                              gpointer user_data)
 {
   GoodixPresetPsk payload = {.flags = GUINT32_TO_LE (flags),
-                             .length = GUINT32_TO_LE (length)};
-  GoodixCallbackInfo *cb_info;
+    .length = GUINT32_TO_LE (length)};
+    GoodixCallbackInfo *cb_info;
 
-  if (callback)
+    if (callback)
     {
       cb_info = malloc (sizeof (GoodixCallbackInfo));
 
@@ -1140,9 +1171,9 @@ goodix_send_preset_psk_read (FpDevice *dev, guint32 flags, guint16 length,
       return;
     }
 
-  goodix_send_protocol (dev, GOODIX_CMD_PRESET_PSK_READ, (guint8 *) &payload,
-                        sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE, NULL,
-                        NULL);
+    goodix_send_protocol (dev, GOODIX_CMD_PRESET_PSK_READ, (guint8 *) &payload,
+                          sizeof (payload), NULL, TRUE, GOODIX_TIMEOUT, TRUE, NULL,
+                          NULL);
 }
 
 // ---- GOODIX SEND SECTION END ----
@@ -1157,15 +1188,16 @@ goodix_dev_init (FpDevice *dev, GError **error)
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsClass *class = FPI_DEVICE_GOODIXTLS_GET_CLASS (self);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
   priv->timeout = NULL;
   priv->ack = FALSE;
   priv->reply = FALSE;
   priv->callback = NULL;
   priv->user_data = NULL;
-  priv->data = NULL;
+  g_clear_pointer (&priv->data, g_free);
   priv->length = 0;
+  g_clear_object (&priv->transfer_cancel_tkn);
   priv->transfer_cancel_tkn = g_cancellable_new ();
 
   return g_usb_device_claim_interface (fpi_device_get_usb_device (dev),
@@ -1176,7 +1208,7 @@ goodix_reset_state (FpDevice *dev)
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
   if (priv->timeout)
     g_clear_pointer (&priv->timeout, g_source_destroy);
@@ -1192,14 +1224,17 @@ goodix_dev_deinit (FpDevice *dev, GError **error)
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsClass *class = FPI_DEVICE_GOODIXTLS_GET_CLASS (self);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
-  if (priv->timeout)
-    g_source_destroy (priv->timeout);
-  g_free (priv->data);
-  g_cancellable_cancel (priv->transfer_cancel_tkn);
+  g_clear_pointer (&priv->timeout, g_source_destroy);
+  g_clear_pointer (&priv->data, g_free);
+  priv->length = 0;
+  if (priv->transfer_cancel_tkn)
+    g_cancellable_cancel (priv->transfer_cancel_tkn);
   goodix_shutdown_tls (dev, error);
+  g_clear_pointer (&priv->tls_ready_callback, g_free);
 
+  goodix_free_pending_cb (priv);
   goodix_reset_state (dev);
   priv->inited = FALSE;
 
@@ -1221,7 +1256,7 @@ goodix_read_tls (FpDevice *dev, GoodixTlsCallback callback,
   fp_dbg ("goodix_read_tls()");
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
   priv->callback = callback;
   priv->user_data = user_data;
   priv->reply = TRUE;
@@ -1245,24 +1280,24 @@ on_goodix_tls_read_handshake (FpDevice *dev, guint8 *data,
   FpiSsm *ssm = user_data;
 
   if (error)
-    {
-      fpi_ssm_mark_failed (ssm, error);
-      return;
-    }
+  {
+    fpi_ssm_mark_failed (ssm, error);
+    return;
+  }
   FpiDeviceGoodixTls *self =
-    FPI_DEVICE_GOODIXTLS (fpi_ssm_get_data (user_data));
+  FPI_DEVICE_GOODIXTLS (fpi_ssm_get_data (user_data));
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
   int sent = goodix_tls_client_write (priv->tls_hop, data, length);
 
   if (sent < 0)
-    {
-      fpi_ssm_mark_failed (ssm, g_error_new (g_io_error_quark (), sent,
-                                             "failed to sent data to "
-                                             "tls server"));
-      return;
-    }
+  {
+    fpi_ssm_mark_failed (ssm, g_error_new (g_io_error_quark (), sent,
+                                           "failed to sent data to "
+                                           "tls server"));
+    return;
+  }
   fpi_ssm_next_state (ssm);
 }
 
@@ -1281,19 +1316,26 @@ on_tls_successfully_established (FpDevice *dev, gpointer user_data,
                                  GError *error)
 {
   fp_dbg ("HANDSHAKE DONE");
+  g_clear_error (&error);
   FpiDeviceGoodixTls * self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate * priv =
-    fpi_device_goodixtls_get_instance_private (self);
-  ((GoodixNoneCallback) priv->tls_ready_callback->callback)(
-    dev, priv->tls_ready_callback->user_data, NULL);
-  g_clear_pointer (&priv->tls_ready_callback, g_free);
+  fpi_device_goodixtls_get_instance_private (self);
+  if (priv->tls_ready_callback)
+  {
+    GoodixCallbackInfo *cb = g_steal_pointer (&priv->tls_ready_callback);
+    ((GoodixNoneCallback) cb->callback)(dev, cb->user_data, NULL);
+    g_free (cb);
+  }
 }
 static void
 tls_handshake_done (FpiSsm *ssm, FpDevice *dev, GError *error)
 {
   if (error)
+  {
     fp_dbg ("failed to do tls handshake: %s (code: %d)", error->message,
             error->code);
+    g_error_free (error);
+  }
   goodix_send_tls_successfully_established (
     dev, on_tls_successfully_established, NULL);
 }
@@ -1303,56 +1345,56 @@ tls_handshake_run (FpiSsm *ssm, FpDevice *dev)
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
   int stage = fpi_ssm_get_cur_state (ssm);
 
   if (stage == TLS_HANDSHAKE_STAGE_HELLO_S)
+  {
+    guint8 buff[1024];
+    int size = goodix_tls_client_read (priv->tls_hop, buff, sizeof (buff));
+    if (size < 0)
     {
-      guint8 buff[1024];
-      int size = goodix_tls_client_read (priv->tls_hop, buff, sizeof (buff));
-      if (size < 0)
-        {
-          fpi_ssm_mark_failed (ssm, g_error_new (g_io_error_quark (), size,
-                                                 "failed to read tls server "
-                                                 "hello"));
-          return;
-        }
-      GError *err = NULL;
-      if (!goodix_send_pack (dev, GOODIX_FLAGS_TLS, buff, size, NULL, &err))
-        {
-          fpi_ssm_mark_failed (ssm, err);
-          return;
-        }
-      fpi_ssm_next_state (ssm);
+      fpi_ssm_mark_failed (ssm, g_error_new (g_io_error_quark (), size,
+                                             "failed to read tls server "
+                                             "hello"));
+      return;
     }
+    GError *err = NULL;
+    if (!goodix_send_pack (dev, GOODIX_FLAGS_TLS, buff, size, NULL, &err))
+    {
+      fpi_ssm_mark_failed (ssm, err);
+      return;
+    }
+    fpi_ssm_next_state (ssm);
+  }
   else if (stage < TLS_HANDSHAKE_STAGE_CHANGE_CIPHER_S)
-    {
-      // Still proxying from hardware
-      fpi_ssm_set_data (ssm, dev, NULL);
-      goodix_read_tls (dev, on_goodix_tls_read_handshake, ssm);
-    }
+  {
+    // Still proxying from hardware
+    fpi_ssm_set_data (ssm, dev, NULL);
+    goodix_read_tls (dev, on_goodix_tls_read_handshake, ssm);
+  }
   else if (stage == TLS_HANDSHAKE_STAGE_CHANGE_CIPHER_S)
+  {
+    fp_dbg ("Reading to proxy back");
+    guint8 buff[1024];
+    int size = goodix_tls_client_read (priv->tls_hop, buff, sizeof (buff));
+    if (size < 0)
     {
-      fp_dbg ("Reading to proxy back");
-      guint8 buff[1024];
-      int size = goodix_tls_client_read (priv->tls_hop, buff, sizeof (buff));
-      if (size < 0)
-        {
-          fpi_ssm_mark_failed (ssm, g_error_new (g_io_error_quark (), size,
-                                                 "failed to read server "
-                                                 "handshake"));
+      fpi_ssm_mark_failed (ssm, g_error_new (g_io_error_quark (), size,
+                                             "failed to read server "
+                                             "handshake"));
 
-          return;
-        }
-      GError *err = NULL;
-      if (!goodix_send_pack (dev, GOODIX_FLAGS_TLS, buff, size, NULL, &err))
-        {
-          fpi_ssm_mark_failed (ssm, err);
-          return;
-        }
-      fpi_ssm_next_state (ssm);
+      return;
     }
+    GError *err = NULL;
+    if (!goodix_send_pack (dev, GOODIX_FLAGS_TLS, buff, size, NULL, &err))
+    {
+      fpi_ssm_mark_failed (ssm, err);
+      return;
+    }
+    fpi_ssm_next_state (ssm);
+  }
 }
 
 static void
@@ -1367,15 +1409,23 @@ on_goodix_request_tls_connection (FpDevice *dev, guint8 *data,
                                   guint16 length, gpointer user_data,
                                   GError *error)
 {
-  if (error)
-    {
-      fp_err ("failed to get tls handshake: %s", error->message);
-      goodix_send_tls_successfully_established (FP_DEVICE (dev), NULL, NULL);
-      return;
-    }
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (user_data);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
+
+  if (error)
+  {
+    fp_err ("failed to get tls handshake: %s", error->message);
+    if (priv->tls_ready_callback)
+    {
+      GoodixCallbackInfo *cb = g_steal_pointer (&priv->tls_ready_callback);
+      ((GoodixNoneCallback) cb->callback)(dev, cb->user_data, error);
+      g_free (cb);
+    }
+    else
+      g_error_free (error);
+    return;
+  }
 
   goodix_tls_client_write (priv->tls_hop, data, length);
 
@@ -1386,11 +1436,12 @@ static void
 goodix_tls_ready (GoodixTlsServer *server, GError *err, gpointer dev)
 {
   if (err)
-    {
-      fp_err ("failed to init tls server: %s, code: %d", err->message,
-              err->code);
-      return;
-    }
+  {
+    fp_err ("failed to init tls server: %s, code: %d", err->message,
+            err->code);
+    g_error_free (err);
+    return;
+  }
   goodix_send_request_tls_connection (FP_DEVICE (dev),
                                       on_goodix_request_tls_connection, dev);
 }
@@ -1401,23 +1452,30 @@ goodix_tls_init (FpDevice *dev, GoodixNoneCallback callback, gpointer user_data)
   fp_dbg ("Starting up goodix tls server");
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
   g_assert (priv->tls_hop == NULL);
-  priv->tls_hop = malloc (sizeof (GoodixTlsServer));
+  priv->tls_hop = g_new0 (GoodixTlsServer, 1);
 
   if (!priv->tls_ready_callback)
-    priv->tls_ready_callback = malloc (sizeof (GoodixCallbackInfo));
+    priv->tls_ready_callback = g_new0 (GoodixCallbackInfo, 1);
   priv->tls_ready_callback->callback = G_CALLBACK (callback);
   priv->tls_ready_callback->user_data = user_data;
   GoodixTlsServer *s = priv->tls_hop;
   s->user_data = self;
   GError *err = NULL;
   if (!goodix_tls_server_init (priv->tls_hop, &err))
-    {
-      fp_err ("failed to init tls server, error: %s, code: %d", err->message,
-              err->code);
-      return;
-    }
+  {
+    fp_err ("failed to init tls server, error: %s, code: %d",
+            err ? err->message : "unknown", err ? err->code : 0);
+    g_clear_pointer (&priv->tls_hop, g_free);
+    GoodixCallbackInfo *cb = g_steal_pointer (&priv->tls_ready_callback);
+    if (cb && cb->callback)
+      ((GoodixNoneCallback) cb->callback)(dev, cb->user_data, err);
+    else
+      g_clear_error (&err);
+    g_free (cb);
+    return;
+  }
 
   goodix_tls_ready (s, err, self);
 }
@@ -1427,15 +1485,15 @@ goodix_shutdown_tls (FpDevice *dev, GError **error)
 {
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
   if (priv->tls_hop)
-    {
-      gboolean rs = goodix_tls_server_deinit (priv->tls_hop, error);
-      g_free (priv->tls_hop);
-      priv->tls_hop = NULL;
-      return rs;
-    }
+  {
+    gboolean rs = goodix_tls_server_deinit (priv->tls_hop, error);
+    g_free (priv->tls_hop);
+    priv->tls_hop = NULL;
+    return rs;
+  }
   return TRUE;
 }
 static void
@@ -1448,31 +1506,30 @@ goodix_tls_ready_image_handler (FpDevice *dev, guint8 *data,
   GoodixImageCallback callback = (GoodixImageCallback) cb_info->callback;
 
   if (error)
-    {
-      callback (dev, NULL, 0, cb_info->user_data, error);
-      g_free (cb_info);
-      return;
-    }
+  {
+    callback (dev, NULL, 0, cb_info->user_data, error);
+    g_free (cb_info);
+    return;
+  }
   FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (dev);
   FpiDeviceGoodixTlsPrivate *priv =
-    fpi_device_goodixtls_get_instance_private (self);
+  fpi_device_goodixtls_get_instance_private (self);
 
   goodix_tls_client_write (priv->tls_hop, data, length);
 
   const guint16 size = -1;
-  guint8 *buff = malloc (size);
+  g_autofree guint8 *buff = g_malloc (size);
   GError *err = NULL;
   int read_size = goodix_tls_server_read (priv->tls_hop, buff, size, &err);
 
   if (read_size <= 0)
-    {
-      callback (dev, NULL, 0, cb_info->user_data, err);
-      g_free (cb_info);
-      return;
-    }
+  {
+    callback (dev, NULL, 0, cb_info->user_data, err);
+    g_free (cb_info);
+    return;
+  }
 
   callback (dev, buff, read_size, cb_info->user_data, NULL);
-  free (buff);
   g_free (cb_info);
 }
 
@@ -1497,6 +1554,23 @@ fpi_device_goodixtls_init (FpiDeviceGoodixTls *self)
 }
 
 static void
+fpi_device_goodixtls_finalize (GObject *object)
+{
+  FpiDeviceGoodixTls *self = FPI_DEVICE_GOODIXTLS (object);
+  FpiDeviceGoodixTlsPrivate *priv =
+  fpi_device_goodixtls_get_instance_private (self);
+
+  g_clear_object (&priv->transfer_cancel_tkn);
+  g_clear_pointer (&priv->data, g_free);
+  g_clear_pointer (&priv->tls_ready_callback, g_free);
+
+  G_OBJECT_CLASS (fpi_device_goodixtls_parent_class)->finalize (object);
+}
+
+static void
 fpi_device_goodixtls_class_init (FpiDeviceGoodixTlsClass *class)
 {
+  GObjectClass *object_class = G_OBJECT_CLASS (class);
+
+  object_class->finalize = fpi_device_goodixtls_finalize;
 }

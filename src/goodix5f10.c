@@ -119,10 +119,10 @@ squash (const Pix *frame, guint8 *out, int n)
   for (int v = 0; v < 4096; v++) { acc += hist[v]; if (acc >= hi_t) { hi = v << 4; break; } }
   if (hi <= lo) hi = lo + 1;
   for (int i = 0; i < n; i++)
-    {
-      int p = frame[i]; if (p < lo) p = lo; if (p > hi) p = hi;
-      out[i] = (p - lo) * 255 / (hi - lo);
-    }
+  {
+    int p = frame[i]; if (p < lo) p = lo; if (p > hi) p = hi;
+    out[i] = (p - lo) * 255 / (hi - lo);
+  }
 }
 
 static void
@@ -130,11 +130,11 @@ gen_fdt_base (const guint8 *reply, guint8 *base)
 {
   for (int i = 0; i < FDT_HDR; i++) base[i] = 0xFF;
   for (int i = FDT_HDR; i < FDT_LEN; i += 2)
-    {
-      guint16 v = reply[i] | ((guint16) reply[i + 1] << 8);
-      guint32 b = (((guint32) (v & 0xFFFE)) << 7) | (v >> 1);
-      base[i] = b & 0xFF; base[i + 1] = (b >> 8) & 0xFF;
-    }
+  {
+    guint16 v = reply[i] | ((guint16) reply[i + 1] << 8);
+    guint32 b = (((guint32) (v & 0xFFFE)) << 7) | (v >> 1);
+    base[i] = b & 0xFF; base[i + 1] = (b >> 8) & 0xFF;
+  }
 }
 
 static int
@@ -143,11 +143,11 @@ finger_zones (const guint8 *reply, guint16 len, const guint16 *base)
   int c = 0;
   if (len < FDT_LEN) return 0;
   for (int z = 0; z < ZONES; z++)
-    {
-      int off = FDT_HDR + z * 2;
-      int cur = reply[off] | ((int) reply[off + 1] << 8);
-      if ((int) base[z] - cur >= FINGER_DROP) c++;
-    }
+  {
+    int off = FDT_HDR + z * 2;
+    int cur = reply[off] | ((int) reply[off + 1] << 8);
+    if ((int) base[z] - cur >= FINGER_DROP) c++;
+  }
   return c;
 }
 
@@ -186,15 +186,15 @@ cap_fdt_mode_cb (FpDevice *dev, guint8 *data, guint16 len, gpointer ssm, GError 
   if (e) { fpi_ssm_mark_failed (ssm, e); return; }
   FpiDeviceGoodixTls5f10 *self = FPI_DEVICE_GOODIXTLS5F10 (dev);
   if (len >= FDT_LEN)
+  {
+    gen_fdt_base (data, self->fdt_base);
+    for (int z = 0; z < ZONES; z++)
     {
-      gen_fdt_base (data, self->fdt_base);
-      for (int z = 0; z < ZONES; z++)
-        {
-          int off = FDT_HDR + z * 2;
-          self->baseline[z] = data[off] | ((guint16) data[off + 1] << 8);
-        }
-      self->have_base = TRUE;
+      int off = FDT_HDR + z * 2;
+      self->baseline[z] = data[off] | ((guint16) data[off + 1] << 8);
     }
+    self->have_base = TRUE;
+  }
   fpi_ssm_next_state (ssm);
 }
 
@@ -215,11 +215,11 @@ cap_wait_on_cb (FpDevice *dev, guint8 *data, guint16 len, gpointer ssm, GError *
   FpiDeviceGoodixTls5f10 *self = FPI_DEVICE_GOODIXTLS5F10 (dev);
   int zc = finger_zones (data, len, self->baseline);
   if (zc >= FINGER_ZONES)
-    {
-      fpi_device_report_finger_status (dev, FP_FINGER_STATUS_PRESENT);
-      self->cap_deadline = g_get_monotonic_time () + VERIFY_MS * 1000;
-      fpi_ssm_next_state_delayed (ssm, SETTLE_MS);
-    }
+  {
+    fpi_device_report_finger_status (dev, FP_FINGER_STATUS_PRESENT);
+    self->cap_deadline = g_get_monotonic_time () + VERIFY_MS * 1000;
+    fpi_ssm_next_state_delayed (ssm, SETTLE_MS);
+  }
   else
     fpi_ssm_jump_to_state_delayed (ssm, CAP_WAIT_ON, POLL_MS);
 }
@@ -233,10 +233,10 @@ cap_capture_cb (FpDevice *dev, guint8 *data, guint16 len, gpointer ssm, GError *
   decode_frame (self->finger, len, data);
   // неудачное прилегание даёт мало точек — пока палец лежит, пробуем ещё кадр
   if (g_decide_cb && !g_decide_cb (dev) && g_get_monotonic_time () < self->cap_deadline)
-    {
-      fpi_ssm_jump_to_state_delayed (ssm, CAP_CAPTURE, RECAP_MS);
-      return;
-    }
+  {
+    fpi_ssm_jump_to_state_delayed (ssm, CAP_CAPTURE, RECAP_MS);
+    return;
+  }
   fpi_ssm_next_state (ssm);
 }
 
@@ -247,10 +247,10 @@ cap_wait_off_cb (FpDevice *dev, guint8 *data, guint16 len, gpointer ssm, GError 
   FpiDeviceGoodixTls5f10 *self = FPI_DEVICE_GOODIXTLS5F10 (dev);
   int zc = finger_zones (data, len, self->baseline);
   if (zc < FINGER_OFF)
-    {
-      fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
-      fpi_ssm_next_state (ssm);
-    }
+  {
+    fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
+    fpi_ssm_next_state (ssm);
+  }
   else
     fpi_ssm_jump_to_state_delayed (ssm, CAP_WAIT_OFF, POLL_MS);
 }
@@ -265,14 +265,14 @@ cap_run (FpiSsm *ssm, FpDevice *dev)
   // без этой проверки опрос CAP_WAIT_ON крутится вечно: claim не снимается,
   // libfprint копит "нагрев" и блокирует устройство (overheating)
   if (fpi_device_action_is_cancelled (dev))
-    {
-      fpi_ssm_mark_failed (ssm, g_error_new_literal (G_IO_ERROR, G_IO_ERROR_CANCELLED,
-                                                     "операция отменена"));
-      return;
-    }
+  {
+    fpi_ssm_mark_failed (ssm, g_error_new_literal (G_IO_ERROR, G_IO_ERROR_CANCELLED,
+                                                   "операция отменена"));
+    return;
+  }
 
   switch (fpi_ssm_get_cur_state (ssm))
-    {
+  {
     case CAP_QUERY_MCU:
       goodix_send_query_mcu_state (dev, cap_query_cb, ssm);
       break;
@@ -302,7 +302,7 @@ cap_run (FpiSsm *ssm, FpDevice *dev)
       goodix_send_mcu_switch_to_fdt_down (dev, payload, sizeof (payload),
                                           NULL, cap_wait_off_cb, ssm);
       break;
-    }
+  }
 }
 
 static void
@@ -351,39 +351,39 @@ store_template (FpPrint *print, GPtrArray *infos)
   GVariantBuilder b;
   g_variant_builder_init (&b, G_VARIANT_TYPE ("aay"));
   for (guint i = 0; i < infos->len; i++)
-    {
-      int len = 0;
-      unsigned char *ser = sigfm_serialize_binary (g_ptr_array_index (infos, i), &len);
-      if (!ser || len <= 0) { free (ser); continue; }
-      g_variant_builder_add_value (&b,
-        g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, ser, len, 1));
-      free (ser);
-    }
+  {
+    int len = 0;
+    unsigned char *ser = sigfm_serialize_binary (g_ptr_array_index (infos, i), &len);
+    if (!ser || len <= 0) { free (ser); continue; }
+    g_variant_builder_add_value (&b,
+                                 g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, ser, len, 1));
+    free (ser);
+  }
   GVariant *data = g_variant_builder_end (&b);
   fpi_print_set_type (print, FPI_PRINT_RAW);
   fpi_print_set_device_stored (print, FALSE);
   g_object_set (print, "fpi-data", data, NULL);
 }
 
-// вернуть массив SigfmImgInfo* из FpPrint (вызывающий освобождает через sigfm_free_info)
+// вернуть массив SigfmImgInfo* из FpPrint (вызывающий освобождает через g_ptr_array_unref)
 static GPtrArray *
 load_template (FpPrint *print)
 {
   GVariant *data = NULL;
   g_object_get (print, "fpi-data", &data, NULL);
   if (!data) return NULL;
-  GPtrArray *infos = g_ptr_array_new ();
+  GPtrArray *infos = g_ptr_array_new_with_free_func ((GDestroyNotify) sigfm_free_info);
   GVariantIter it;
   GVariant *child;
   g_variant_iter_init (&it, data);
   while ((child = g_variant_iter_next_value (&it)))
-    {
-      gsize n = 0;
-      const guchar *bytes = g_variant_get_fixed_array (child, &n, 1);
-      SigfmImgInfo *info = sigfm_deserialize_binary (bytes, (int) n);
-      if (info) g_ptr_array_add (infos, info);
-      g_variant_unref (child);
-    }
+  {
+    gsize n = 0;
+    const guchar *bytes = g_variant_get_fixed_array (child, &n, 1);
+    SigfmImgInfo *info = sigfm_deserialize_binary (bytes, (int) n);
+    if (info) g_ptr_array_add (infos, info);
+    g_variant_unref (child);
+  }
   g_variant_unref (data);
   return infos;
 }
@@ -392,11 +392,11 @@ static gboolean
 match_infos (GPtrArray *tmpl, SigfmImgInfo *probe)
 {
   for (guint i = 0; i < tmpl->len; i++)
-    {
-      int s = sigfm_match_score (g_ptr_array_index (tmpl, i), probe);
-      fp_dbg ("sigfm score %d/%d (шаблон %u)", s, SIGFM_THRESHOLD, i);
-      if (s >= SIGFM_THRESHOLD) return TRUE;
-    }
+  {
+    int s = sigfm_match_score (g_ptr_array_index (tmpl, i), probe);
+    fp_dbg ("sigfm score %d/%d (шаблон %u)", s, SIGFM_THRESHOLD, i);
+    if (s >= SIGFM_THRESHOLD) return TRUE;
+  }
   return FALSE;
 }
 
@@ -413,11 +413,11 @@ act_read_otp_cb (FpDevice *dev, guint8 *data, guint16 len, gpointer ssm, GError 
   if (e) { fpi_ssm_mark_failed (ssm, e); return; }
   FpiDeviceGoodixTls5f10 *self = FPI_DEVICE_GOODIXTLS5F10 (dev);
   if (len < 32)
-    {
-      fpi_ssm_mark_failed (ssm, fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_INVALID,
-                           "OTP слишком короткий: %u", len));
-      return;
-    }
+  {
+    fpi_ssm_mark_failed (ssm, fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_INVALID,
+                                                        "OTP слишком короткий: %u", len));
+    return;
+  }
   gx5f10_build_config (data, self->gen_config);
   self->have_config = TRUE;
   fp_dbg ("DEVICE_CONFIG сгенерирован из OTP (%u байт OTP)", len);
@@ -437,7 +437,7 @@ act_check_success (FpDevice *dev, gboolean ok, gpointer ssm, GError *e)
 {
   if (e) fpi_ssm_mark_failed (ssm, e);
   else if (!ok) fpi_ssm_mark_failed (ssm,
-        fpi_device_error_new_msg (FP_DEVICE_ERROR_PROTO, "команда не удалась"));
+    fpi_device_error_new_msg (FP_DEVICE_ERROR_PROTO, "команда не удалась"));
   else fpi_ssm_next_state (ssm);
 }
 
@@ -445,7 +445,7 @@ static void
 act_run (FpiSsm *ssm, FpDevice *dev)
 {
   switch (fpi_ssm_get_cur_state (ssm))
-    {
+  {
     case ACT_NOP0:
       goodix_start_read_loop (dev);
       goodix_send_nop (dev, act_check_none, ssm);
@@ -463,30 +463,37 @@ act_run (FpiSsm *ssm, FpDevice *dev)
       goodix_send_read_otp (dev, act_read_otp_cb, ssm);
       break;
     case ACT_CONFIG:
-      {
-        // конфиг, сгенерированный из OTP этого устройства (fallback — статический)
-        FpiDeviceGoodixTls5f10 *self = FPI_DEVICE_GOODIXTLS5F10 (dev);
-        guint8 *cfg = self->have_config ? self->gen_config : goodix_5f10_config;
-        goodix_send_upload_config_mcu (dev, cfg, GX5F10_CONFIG_LEN, NULL,
-                                       act_check_success, ssm);
-      }
-      break;
+    {
+      // конфиг, сгенерированный из OTP этого устройства (fallback — статический)
+      FpiDeviceGoodixTls5f10 *self = FPI_DEVICE_GOODIXTLS5F10 (dev);
+      guint8 *cfg = self->have_config ? self->gen_config : goodix_5f10_config;
+      goodix_send_upload_config_mcu (dev, cfg, GX5F10_CONFIG_LEN, NULL,
+                                     act_check_success, ssm);
+    }
+    break;
     case ACT_PWR:
       goodix_send_set_powerdown_scan_frequency (dev, 100, act_check_success, ssm);
       break;
-    }
+  }
 }
 
 static void
 tls_ready (FpDevice *dev, gpointer user_data, GError *err)
 {
+  if (err)
+    goodix_dev_deinit (dev, NULL);
   fpi_device_open_complete (dev, err);
 }
 
 static void
 act_complete (FpiSsm *ssm, FpDevice *dev, GError *err)
 {
-  if (err) { fpi_device_open_complete (dev, err); return; }
+  if (err)
+  {
+    goodix_dev_deinit (dev, NULL);
+    fpi_device_open_complete (dev, err);
+    return;
+  }
   goodix_tls_init (dev, tls_ready, NULL);
 }
 
@@ -529,36 +536,45 @@ static void
 enroll_capture_cb (FpDevice *dev, GError *err)
 {
   FpiDeviceGoodixTls5f10 *self = FPI_DEVICE_GOODIXTLS5F10 (dev);
-  if (err) { fpi_device_enroll_complete (dev, NULL, err); return; }
+  if (err)
+  {
+    g_clear_pointer (&self->enroll_infos, g_ptr_array_unref);
+    self->enroll_print = NULL;
+    fpi_device_enroll_complete (dev, NULL, err);
+    return;
+  }
   if (fpi_device_action_is_cancelled (dev))
-    {
-      fpi_device_enroll_complete (dev, NULL,
-        fpi_device_error_new (FP_DEVICE_ERROR_GENERAL));
-      return;
-    }
+  {
+    g_clear_pointer (&self->enroll_infos, g_ptr_array_unref);
+    self->enroll_print = NULL;
+    fpi_device_enroll_complete (dev, NULL,
+                                fpi_device_error_new (FP_DEVICE_ERROR_GENERAL));
+    return;
+  }
 
   SigfmImgInfo *info = extract_last (self);
   int kp = info ? sigfm_keypoints_count (info) : 0;
   if (info && kp >= MIN_KEYPOINTS)
-    {
-      g_ptr_array_add (self->enroll_infos, info);
-      fpi_device_enroll_progress (dev, self->enroll_infos->len, NULL, NULL);
-    }
+  {
+    g_ptr_array_add (self->enroll_infos, info);
+    fpi_device_enroll_progress (dev, self->enroll_infos->len, NULL, NULL);
+  }
   else
-    {
-      if (info) sigfm_free_info (info);
-      // плохой кадр — просим ещё, прогресс не двигаем
-      fpi_device_enroll_progress (dev, self->enroll_infos->len, NULL,
-        fpi_device_retry_new (FP_DEVICE_RETRY_CENTER_FINGER));
-    }
+  {
+    if (info) sigfm_free_info (info);
+    // плохой кадр — просим ещё, прогресс не двигаем
+    fpi_device_enroll_progress (dev, self->enroll_infos->len, NULL,
+                                fpi_device_retry_new (FP_DEVICE_RETRY_CENTER_FINGER));
+  }
 
   if ((int) self->enroll_infos->len >= self->enroll_target)
-    {
-      store_template (self->enroll_print, self->enroll_infos);
-      FpPrint *done = self->enroll_print;
-      self->enroll_print = NULL;
-      fpi_device_enroll_complete (dev, g_object_ref (done), NULL);
-    }
+  {
+    store_template (self->enroll_print, self->enroll_infos);
+    g_clear_pointer (&self->enroll_infos, g_ptr_array_unref);
+    FpPrint *done = self->enroll_print;
+    self->enroll_print = NULL;
+    fpi_device_enroll_complete (dev, g_object_ref (done), NULL);
+  }
   else
     enroll_next (dev);
 }
@@ -571,7 +587,7 @@ dev_enroll (FpDevice *dev)
   fpi_device_get_enroll_data (dev, &print);
   self->enroll_print = print;
   self->enroll_target = ENROLL_STAGES;
-  if (self->enroll_infos) g_ptr_array_free (self->enroll_infos, TRUE);
+  g_clear_pointer (&self->enroll_infos, g_ptr_array_unref);
   self->enroll_infos = g_ptr_array_new_with_free_func ((GDestroyNotify) sigfm_free_info);
   enroll_next (dev);
 }
@@ -589,8 +605,7 @@ verify_decide (FpDevice *dev)
 
   gboolean match = (infos && probe) ? match_infos (infos, probe) : FALSE;
   if (probe) sigfm_free_info (probe);
-  if (infos) g_ptr_array_foreach (infos, (GFunc) sigfm_free_info, NULL),
-             g_ptr_array_free (infos, TRUE);
+  g_clear_pointer (&infos, g_ptr_array_unref);
 
   self->cap_matched = match;
   return match;
@@ -603,7 +618,7 @@ verify_capture_cb (FpDevice *dev, GError *err)
   if (err) { fpi_device_verify_complete (dev, err); return; }
 
   fpi_device_verify_report (dev,
-    self->cap_matched ? FPI_MATCH_SUCCESS : FPI_MATCH_FAIL, NULL, NULL);
+                            self->cap_matched ? FPI_MATCH_SUCCESS : FPI_MATCH_FAIL, NULL, NULL);
   fpi_device_verify_complete (dev, NULL);
 }
 
@@ -623,14 +638,13 @@ identify_decide (FpDevice *dev)
   FpPrint *found = NULL;
 
   for (guint i = 0; probe && gallery && i < gallery->len; i++)
-    {
-      FpPrint *cand = g_ptr_array_index (gallery, i);
-      GPtrArray *infos = load_template (cand);
-      gboolean m = infos ? match_infos (infos, probe) : FALSE;
-      if (infos) g_ptr_array_foreach (infos, (GFunc) sigfm_free_info, NULL),
-                 g_ptr_array_free (infos, TRUE);
-      if (m) { found = cand; break; }
-    }
+  {
+    FpPrint *cand = g_ptr_array_index (gallery, i);
+    GPtrArray *infos = load_template (cand);
+    gboolean m = infos ? match_infos (infos, probe) : FALSE;
+    g_clear_pointer (&infos, g_ptr_array_unref);
+    if (m) { found = cand; break; }
+  }
   if (probe) sigfm_free_info (probe);
 
   self->cap_match_print = found;
@@ -667,7 +681,7 @@ fpi_device_goodixtls5f10_finalize (GObject *obj)
   FpiDeviceGoodixTls5f10 *self = FPI_DEVICE_GOODIXTLS5F10 (obj);
   g_clear_pointer (&self->calib, free);
   g_clear_pointer (&self->finger, free);
-  if (self->enroll_infos) g_ptr_array_free (self->enroll_infos, TRUE);
+  g_clear_pointer (&self->enroll_infos, g_ptr_array_unref);
   G_OBJECT_CLASS (fpi_device_goodixtls5f10_parent_class)->finalize (obj);
 }
 
