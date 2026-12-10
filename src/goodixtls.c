@@ -42,16 +42,14 @@
 static GError *
 err_from_ssl (void)
 {
-  GError *err = malloc (sizeof (GError));
   unsigned long code = ERR_get_error ();
-
-  err->code = code;
   const char *msg = ERR_reason_error_string (code);
 
-  err->message = malloc (strlen (msg));
-  strcpy (err->message, msg);
-  return err;
+  return fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
+                                   "SSL error (%lu): %s",
+                                   code, msg ? msg : "unknown");
 }
+
 
 static unsigned int
 tls_server_psk_server_callback (SSL           *ssl,
@@ -72,10 +70,10 @@ tls_server_psk_server_callback (SSL           *ssl,
 
   fp_dbg ("PSK WANTED %d", max_psk_len);
   if (len > max_psk_len)
-    {
-      fp_err ("max psk length (%d) too short (needs %d)", max_psk_len, len);
-      return 0;
-    }
+  {
+    fp_err ("max psk length (%d) too short (needs %d)", max_psk_len, len);
+    return 0;
+  }
 
   memcpy (psk, gx5f10_psk, len);
 
@@ -158,16 +156,36 @@ goodix_tls_init_serve (void *me)
 gboolean
 goodix_tls_server_deinit (GoodixTlsServer *self, GError **error)
 {
+  // разбудить SSL_accept(), если хендшейк ещё не завершился — иначе pthread_join повиснет
+  if (self->client_fd >= 0)
+    shutdown (self->client_fd, SHUT_RDWR);
+
   // сначала дождаться потока (он держит ssl_layer), потом освобождать — иначе UAF в потоке
   pthread_join (self->serve_thread, NULL);
 
-  SSL_shutdown (self->ssl_layer);
-  SSL_free (self->ssl_layer);
+  if (self->ssl_layer)
+  {
+    SSL_shutdown (self->ssl_layer);
+    SSL_free (self->ssl_layer);
+    self->ssl_layer = NULL;
+  }
 
-  close (self->client_fd);
-  close (self->sock_fd);
+  if (self->client_fd >= 0)
+  {
+    close (self->client_fd);
+    self->client_fd = -1;
+  }
+  if (self->sock_fd >= 0)
+  {
+    close (self->sock_fd);
+    self->sock_fd = -1;
+  }
 
-  SSL_CTX_free (self->ssl_ctx);
+  if (self->ssl_ctx)
+  {
+    SSL_CTX_free (self->ssl_ctx);
+    self->ssl_ctx = NULL;
+  }
 
   return TRUE;
 }
@@ -178,33 +196,65 @@ goodix_tls_server_init (GoodixTlsServer *self, GError **error)
   SSL_load_error_strings ();
   OpenSSL_add_ssl_algorithms ();
   SSL_library_init ();
+
+  self->ssl_ctx = NULL;
+  self->ssl_layer = NULL;
+  self->sock_fd = -1;
+  self->client_fd = -1;
+
   self->ssl_ctx = tls_server_create_ctx ();
+  if (self->ssl_ctx == NULL)
+  {
+    fp_dbg ("Unable to create TLS server context\n");
+    g_propagate_error (error,
+                       fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
+                                                 "Unable to create TLS server context"));
+    return FALSE;
+  }
   tls_server_config_ctx (self->ssl_ctx);
 
-  int socks[2] = {0, 0};
+  int socks[2] = {-1, -1};
   if (socketpair (AF_UNIX, SOCK_STREAM, 0, socks) != 0)
-    {
-      g_set_error (error, G_FILE_ERROR, errno,
-                   "failed to create socket pair: %s", strerror (errno));
-      return FALSE;
-    }
+  {
+    g_set_error (error, G_FILE_ERROR, errno,
+                 "failed to create socket pair: %s", strerror (errno));
+    SSL_CTX_free (self->ssl_ctx);
+    self->ssl_ctx = NULL;
+    return FALSE;
+  }
   self->sock_fd = socks[0];
   self->client_fd = socks[1];
 
-  if (self->ssl_ctx == NULL)
-    {
-      fp_dbg ("Unable to create TLS server context\n");
-      *error = fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL, "Unable to "
-                                                                  "create TLS "
-                                                                  "server "
-                                                                  "context");
-      return FALSE;
-    }
   self->ssl_layer = SSL_new (self->ssl_ctx);
+  if (self->ssl_layer == NULL)
+  {
+    g_propagate_error (error, err_from_ssl ());
+    close (self->client_fd);
+    close (self->sock_fd);
+    self->client_fd = -1;
+    self->sock_fd = -1;
+    SSL_CTX_free (self->ssl_ctx);
+    self->ssl_ctx = NULL;
+    return FALSE;
+  }
   tls_config_ssl (self->ssl_layer);
   SSL_set_fd (self->ssl_layer, self->sock_fd);
 
-  pthread_create (&self->serve_thread, 0, goodix_tls_init_serve, self);
+  int rc = pthread_create (&self->serve_thread, 0, goodix_tls_init_serve, self);
+  if (rc != 0)
+  {
+    g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                 "failed to start TLS server thread: %s", strerror (rc));
+    SSL_free (self->ssl_layer);
+    self->ssl_layer = NULL;
+    close (self->client_fd);
+    close (self->sock_fd);
+    self->client_fd = -1;
+    self->sock_fd = -1;
+    SSL_CTX_free (self->ssl_ctx);
+    self->ssl_ctx = NULL;
+    return FALSE;
+  }
 
   return TRUE;
 }
