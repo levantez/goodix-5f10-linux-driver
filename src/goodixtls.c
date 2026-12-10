@@ -42,16 +42,14 @@
 static GError *
 err_from_ssl (void)
 {
-  GError *err = malloc (sizeof (GError));
   unsigned long code = ERR_get_error ();
-
-  err->code = code;
   const char *msg = ERR_reason_error_string (code);
 
-  err->message = malloc (strlen (msg));
-  strcpy (err->message, msg);
-  return err;
+  return fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
+                                   "SSL error (%lu): %s",
+                                   code, msg ? msg : "unknown");
 }
+
 
 static unsigned int
 tls_server_psk_server_callback (SSL           *ssl,

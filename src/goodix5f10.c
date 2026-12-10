@@ -79,16 +79,23 @@ G_DEFINE_TYPE (FpiDeviceGoodixTls5f10, fpi_device_goodixtls5f10,
 static void
 decode_frame (Pix *out, guint32 len, const guint8 *raw)
 {
+  if (!raw || len < 14)
+    return;
+
   Pix *p = out;
-  for (guint32 i = 8; i + 6 <= len - 5 + 6 && i < len - 5; i += 6)
-    {
-      const guint8 *c = raw + i;
-      *p++ = ((c[0] & 0xf) << 8) + c[1];
-      *p++ = (c[3] << 4) + (c[0] >> 4);
-      *p++ = ((c[5] & 0xf) << 8) + c[2];
-      *p++ = (c[4] << 4) + (c[5] >> 4);
-    }
+  Pix *end = out + FRAME;
+  guint32 limit = len - 5;
+
+  for (guint32 i = 8; i + 6 <= limit && p + 4 <= end; i += 6)
+  {
+    const guint8 *c = raw + i;
+    *p++ = ((c[0] & 0xf) << 8) + c[1];
+    *p++ = (c[3] << 4) + (c[0] >> 4);
+    *p++ = ((c[5] & 0xf) << 8) + c[2];
+    *p++ = (c[4] << 4) + (c[5] >> 4);
+  }
 }
+
 
 static void
 subtract_bg (Pix *src, const Pix *bg, int n)
